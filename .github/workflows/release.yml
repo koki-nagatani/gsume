@@ -1,0 +1,97 @@
+name: Release
+
+# Pushing a version tag (v1.2.3) releases that version: the gates run, the
+# sdist and the wheel are built and inspected, PyPI receives them, and a GitHub
+# Release is created with that version's section of CHANGELOG.md as its notes.
+# CONTRIBUTING.md ("Releasing") has the steps for the maintainer.
+#
+# Publishing uses PyPI's Trusted Publishing. PyPI accepts an upload from the
+# job below that runs in the environment `pypi` of this file, release.yml, and
+# no API token is stored anywhere. Both names are part of what PyPI checks, so
+# renaming either one breaks releases. tests/test_release.py holds this file to
+# the rules in these comments.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  gates:
+    name: gates
+    uses: ./.github/workflows/ci.yml
+
+  build:
+    name: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the next step compares the tag with main
+      - name: The tagged commit is on main
+        run: |
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "::error::$GITHUB_REF_NAME is not on main. Merge the release first, then tag the merge commit."
+            exit 1
+          fi
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.13"
+      # The package gate runs the installed wheel through real zsh and bash.
+      - name: Install zsh
+        run: sudo apt-get update && sudo apt-get install -y zsh
+      - run: uv sync --locked
+      - name: The tag names the package version, and CHANGELOG.md has its notes
+        run: uv run python scripts/release_notes.py "$GITHUB_REF_NAME" release-notes.md
+      # Builds dist/ and checks it. The jobs below publish these same files.
+      - run: scripts/gates.sh package
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: |
+            dist/
+            release-notes.md
+          if-no-files-found: error
+
+  # The only job that can obtain a PyPI token. It runs no code from this
+  # repository: it downloads what `build` made and hands it to the upload action.
+  publish:
+    name: publish to PyPI
+    needs: [gates, build]
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/gsume/
+    permissions:
+      id-token: write # the proof of identity that PyPI exchanges for an upload token
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+
+  github-release:
+    name: GitHub Release
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # to create the release
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "$GITHUB_REF_NAME" dist/*
+          --repo "$GITHUB_REPOSITORY"
+          --title "$GITHUB_REF_NAME"
+          --notes-file release-notes.md
+          --verify-tag

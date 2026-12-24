@@ -1,0 +1,223 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "gsume"
+dynamic = ["version"]
+description = "Switch Google Cloud account and project for the current shell only (awsume for GCP)."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Koki Nagatani" }]
+requires-python = ">=3.11"
+dependencies = []
+keywords = ["gcloud", "google-cloud", "gcp", "adc", "awsume", "cli"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Intended Audience :: System Administrators",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: System :: Systems Administration",
+    "Topic :: Utilities",
+]
+
+[project.urls]
+Homepage = "https://github.com/koki-nagatani/gsume"
+Source = "https://github.com/koki-nagatani/gsume"
+Issues = "https://github.com/koki-nagatani/gsume/issues"
+Changelog = "https://github.com/koki-nagatani/gsume/blob/main/CHANGELOG.md"
+
+[project.scripts]
+gsume-core = "gsume.cli:main"
+
+[dependency-groups]
+dev = [
+    "basedpyright>=1.40.3",
+    "google-auth>=2.63.7",
+    "hypothesis>=6.177.5",
+    "import-linter>=2.18",
+    "pytest>=8",
+    "ruff==0.17.8",
+]
+
+# The one place the version number is written. The package metadata, `gsume
+# --version` and the release tag all come from it.
+[tool.hatch.version]
+path = "src/gsume/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/gsume"]
+
+# The source distribution is what is needed to build the wheel, and the
+# documents a reader of the PyPI page is sent to. Nothing else in the working
+# directory can end up in a release.
+[tool.hatch.build.targets.sdist]
+only-include = ["src", "CHANGELOG.md", "SECURITY.md"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["scripts"]  # tests/test_release.py imports scripts/release_notes.py
+addopts = "-ra --strict-markers"
+markers = [
+    "e2e: drives the `gsume` shell function through real zsh and bash",
+    "package: inspects the built sdist and wheel (scripts/gates.sh package builds them)",
+]
+
+# --- ruff -------------------------------------------------------------------
+# Every rule below is on for a reason and has no list of known violations:
+# fix the code, do not add an ignore. The messages of the banned APIs say what
+# to use instead.
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+# One ruff version everywhere, so "passes locally" and "passes in CI" agree.
+required-version = "==0.17.8"
+
+[tool.ruff.lint]
+select = [
+    "E", "F", "W", "I", "UP", "B", "SIM", "C4", "PTH", "RUF",
+    # A function too branchy or too long to review at a glance hides mistakes.
+    # Split it instead of raising the limit.
+    "C901", "PLR0911", "PLR0912", "PLR0915",
+    # `Any` in a signature switches the type checker off for every caller.
+    "ANN401",
+    # An unused argument is a promise the function does not keep.
+    "ARG",
+    # Reaching into another module's private names couples to what may change.
+    "SLF001",
+    # Module-level mutable state makes a command depend on what ran before it.
+    "PLW0603",
+    # Naive datetimes compare wrongly across time zones.
+    "DTZ",
+    # Standard output is eval'd by the calling shell. `print` must not exist.
+    "T20",
+    # Commented-out code is dead weight; git remembers it.
+    "ERA001",
+    # A blind or silent `except` turns a bug into a wrong result.
+    "BLE", "S110", "S112",
+    # Code built from text at run time cannot be checked by anything.
+    "S102", "S307", "B009", "B010",
+    # Programs are run from an argument list, never through a shell.
+    "S602", "S604", "S605",
+    # An unexplained `# noqa` or `# type: ignore` hides more than it intends.
+    "PGH003", "PGH004",
+    # Enforces the banned-api table below.
+    "TID251",
+]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"sys.stdout".msg = "The calling shell evals standard output. Return an Outcome from the command (gsume.outcome) instead; for messages to the user call gsume.console."
+"sys.stderr".msg = "Call gsume.console.info() or gsume.console.write(), so messages to the user go through one place."
+"sys.stdin".msg = "Call gsume.console.read_line()."
+"os.environ".msg = "Add a named accessor to gsume.environment and call it; that module is the complete list of variables gsume reads."
+"os.getenv".msg = "Add a named accessor to gsume.environment and call it; that module is the complete list of variables gsume reads."
+"os.putenv".msg = "gsume never changes its own environment. Return shell code built by gsume.shellenv for the calling shell to eval."
+"os.unsetenv".msg = "gsume never changes its own environment. Return shell code built by gsume.shellenv for the calling shell to eval."
+"os.open".msg = "Call gsume.fsutil.write_private(); it is the only way to write a file (owner-only and atomic)."
+"os.fdopen".msg = "Call gsume.fsutil.write_private(); it is the only way to write a file (owner-only and atomic)."
+"os.system".msg = "Run programs with subprocess.run and an argument list, and only from gsume.gcloud (gcloud) or gsume.picker (fzf)."
+"os.popen".msg = "Run programs with subprocess.run and an argument list, and only from gsume.gcloud (gcloud) or gsume.picker (fzf)."
+"importlib.import_module".msg = "Use a normal import statement; dynamic imports are invisible to the type checker and the import contracts."
+"importlib.__import__".msg = "Use a normal import statement; dynamic imports are invisible to the type checker and the import contracts."
+"builtins.__import__".msg = "Use a normal import statement; dynamic imports are invisible to the type checker and the import contracts."
+"importlib.util.spec_from_file_location".msg = "Use a normal import statement; dynamic imports are invisible to the type checker and the import contracts."
+"typing.cast".msg = "Narrow with isinstance or a TypeGuard (see gsume.parsed), which the type checker verifies; cast is an unchecked claim."
+"typing.Any".msg = "Use `object` and narrow it (see gsume.parsed). `Any` switches the type checker off wherever the value flows."
+
+[tool.ruff.lint.per-file-ignores]
+# The owners of the banned APIs: each is the one small module allowed to touch
+# its API. tests/test_structure.py checks that each uses only its own.
+"src/gsume/outcome.py" = ["TID251"]
+"src/gsume/console.py" = ["TID251"]
+"src/gsume/environment.py" = ["TID251"]
+"src/gsume/fsutil.py" = ["TID251"]
+# Fixtures are requested by argument name even when the test body never
+# touches them, and tests set up and read back state (environment, files)
+# that the banned-api rule sends product code elsewhere for.
+"tests/**" = ["ARG", "TID251"]
+# The fake gcloud is a program of its own: it prints, as gcloud does.
+"tests/stubs/gcloud_stub.py" = ["ARG", "TID251", "T20"]
+
+# --- type checking ----------------------------------------------------------
+# No baseline file and no ignore comments: zero errors is the only passing
+# state (scripts/gates.sh fails if a baseline appears).
+
+[tool.basedpyright]
+include = ["src", "tests", "scripts"]
+pythonVersion = "3.11"
+typeCheckingMode = "strict"
+reportImplicitOverride = "error"
+reportAny = "error"
+reportExplicitAny = "error"
+reportUnnecessaryTypeIgnoreComment = "error"
+
+# Tests read back raw JSON files to check what was written, so `Any` is
+# allowed there. Everything else stays as strict as in src.
+[[tool.basedpyright.executionEnvironments]]
+root = "tests"
+extraPaths = ["src", "scripts"]
+reportAny = false
+reportExplicitAny = false
+
+[[tool.basedpyright.executionEnvironments]]
+root = "."
+
+# --- import contracts -------------------------------------------------------
+
+[tool.importlinter]
+root_package = "gsume"
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "A module imports only from layers below its own (move shared code down; never import upward or sideways)"
+type = "layers"
+containers = ["gsume"]
+exhaustive = true
+layers = [
+    "__main__",
+    "cli",
+    "login | projects | picker",
+    "adc | gcloud | shellenv | outcome",
+    "config",
+    "model | environment | console | fsutil | parsed",
+    "errors",
+]
+
+[[tool.importlinter.contracts]]
+name = "Only gsume.gcloud and gsume.picker start other programs (call their functions instead of importing subprocess)"
+type = "forbidden"
+source_modules = ["gsume"]
+forbidden_modules = ["subprocess"]
+ignored_imports = ["gsume.gcloud -> subprocess", "gsume.picker -> subprocess"]
+
+[[tool.importlinter.contracts]]
+name = "Only gsume.cli decides what reaches standard output (return an Outcome from the command; do not import gsume.outcome elsewhere)"
+type = "protected"
+protected_modules = ["gsume.outcome"]
+allowed_importers = ["gsume.cli"]
+
+[[tool.importlinter.contracts]]
+name = "Only gsume.parsed parses JSON and TOML (call its helpers, which return values the type checker makes you narrow)"
+type = "forbidden"
+source_modules = ["gsume"]
+forbidden_modules = ["json", "tomllib"]
+ignored_imports = ["gsume.parsed -> json", "gsume.parsed -> tomllib"]
+
+[[tool.importlinter.contracts]]
+name = "gsume opens no network connection itself (gcloud does the talking; credentials never leave through gsume)"
+type = "forbidden"
+source_modules = ["gsume"]
+forbidden_modules = ["socket", "ssl", "http", "urllib", "ftplib", "smtplib"]

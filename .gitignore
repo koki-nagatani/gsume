@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.hypothesis/
+.import_linter_cache/
+.coverage
+htmlcov/
+
+# Never commit credentials
+application_default_credentials.json
+adc/
+*.credentials.json
+.env
+.envrc
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
